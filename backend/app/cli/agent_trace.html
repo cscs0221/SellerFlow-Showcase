@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SellerFlow · Agent 执行追踪</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#172b39;background:#f5f7f9;font:14px/1.55 system-ui,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1230px;margin:auto;padding:0 28px}
+header{background:#fff;border-bottom:1px solid #dfe5ea}
+header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header>div{height:64px}
+strong{font-size:19px;letter-spacing:-.5px;color:#006b60}
+h1{font-size:27px;margin:30px 0 6px}
+h2{font-size:19px;margin:0}
+p{margin:0;color:#596c7d}
+small{font-size:12px;color:#607384}
+code{font-size:12px;color:#597080}
+.layout{display:grid;grid-template-columns:308px minmax(0,1fr);gap:18px;align-items:start;margin:24px 0}
+article,aside{background:white;border:1px solid #dfe6eb;border-radius:14px;overflow:hidden;box-shadow:0 3px 9px #23425404}
+aside>div:first-child{padding:18px 16px;border-bottom:1px solid #e6ebee}
+select,button{font:inherit;color:inherit;background:white;cursor:pointer}
+select{border:1px solid #dce4e9;border-radius:7px;padding:5px}
+nav{max-height:70vh;overflow:auto}
+button{display:block;width:100%;border:none;border-bottom:1px solid #edf0f2;text-align:left;padding:15px 16px}
+button:hover{background:#f6fafb}
+button[aria-current=true]{background:#edf9f6;box-shadow:inset 3px 0 #007b6e}
+button small{display:block;margin-top:7px}
+.tag{padding:3px 9px;background:#edf2f7;color:#42546a;border-radius:6px;font-size:12px;white-space:nowrap;font-weight:550}
+.ok{background:#e3f6ef;color:#08644b}
+.fallback{background:#fff1d5;color:#944800}
+.blocked{background:#f0ebff;color:#6b40b1}
+.error{background:#ffe6e3;color:#a92310}
+.top{padding:22px 24px 16px}
+.top .row{margin-bottom:7px}
+section{padding:0 24px 14px}
+.phase{background:#f2f5f8;font-weight:600;padding:9px 12px;border-radius:7px;margin:7px 0}
+.step{display:grid;grid-template-columns:1.35fr 1fr 80px;align-items:center;gap:14px;min-height:56px;padding:10px 4px 10px 12px;border-bottom:1px solid #ecf0f3}
+.step:last-child{border:none}
+.step small{display:block;margin-top:4px}
+.track{height:12px;border-radius:4px;background:repeating-linear-gradient(90deg,#e4eaf0 0 1px,#f3f6f9 1px 25%);position:relative;overflow:hidden}
+.bar{position:absolute;border-radius:3px;height:100%;min-width:3px;background:#239889}
+.bar.fallback{background:#e4992d}.bar.blocked{background:#9064d2}.bar.error{background:#d05447}
+.time{text-align:right;font-size:13px}
+footer{padding:14px 24px 20px;color:#586d7e;font-size:13px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}nav{max-height:205px}main,header>div{padding:0 14px}.step{grid-template-columns:2fr 1fr 64px;gap:6px;padding-left:0}section,.top,footer{padding:14px}.step .tag{display:inline-block}}
+</style>
+<header><div><strong>SellerFlow</strong><span id="mode" class="tag"></span></div></header>
+<main>
+<h1>Agent 执行追踪</h1>
+<p id="note"></p>
+<div class="layout">
+<aside>
+<div class="row"><b id="total"></b><select id="filter" aria-label="筛选状态"><option value="">全部状态</option></select></div>
+<nav aria-label="选择执行记录"></nav>
+</aside>
+<article aria-live="polite"></article>
+</div>
+</main>
+<script>
+const {rows,labels,counters,demo,evaluation}=__TRACE_DATA__;
+const $=s=>document.querySelector(s);
+const statuses={ok:'正常',fallback:'降级',blocked:'拦截',error:'异常'};
+const groups=new Map();
+for(const r of rows){
+ if(!groups.has(r.id))groups.set(r.id,[]);
+ groups.get(r.id).push(r);
+}
+const data=Array.from(groups.values()).reverse().map(parts=>{
+ const status=['error','blocked','fallback','ok'].find(s=>parts.some(p=>p.status===s))||'ok';
+ const steps=parts.flatMap(p=>p.steps);
+ const key=['support_fallback','handoff','confirm_application','cancel_draft','collect_details','query_progress','get_after_sales','get_order','get_stock','prepare_purchase','clarify','retrieve','model','search_products','human'].find(k=>steps.some(s=>s.name===k));
+ const test=evaluation?.[parts[0].id];
+ return {parts,status,test,title:test?.case||labels[key]||labels[parts[0].phase],ms:parts.reduce((a,p)=>a+p.ms,0).toFixed(2)};
+});
+$('#mode').textContent=demo?'离线演示 · 样例数据':'本地记录 · 静态快照';
+$('#note').textContent=demo?'本地样例模拟了回复排队、消息写入和选段模型故障。选择一条记录查看执行步骤。':'按同一条买家消息归并请求和后台任务。每次独立的 MCP 调用单列一条。';
+if(evaluation){
+ const passed=data.filter(d=>d.test.passed).length;
+ data.sort((a,b)=>Number(a.test.passed)-Number(b.test.passed)||b.test.retries-a.test.retries||Number(b.test.answer.includes("[1]"))-Number(a.test.answer.includes("[1]")));
+ document.title='SellerFlow · 导购与客服评测';
+ $('h1').textContent='导购与客服评测  ·  '+passed+' / '+data.length+' 通过';
+ $('#mode').textContent='离线评测 · 固定样例';
+ $('#note').textContent='核对工具调用、引用、价格和库存。客服可补查一次，导购可重写一次。使用固定样例，未调用外部模型。';
+}
+const add=(parent,tag,cls='',text='')=>{
+ const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e;
+};
+const tag=(parent,status)=>add(parent,'span','tag '+status,statuses[status]);
+const filter=$('#filter');
+const options=evaluation?{failed:'未通过',retry:'客服补查',rewrite:'导购重写',direct:'无需补查或重写'}:statuses;
+for(const [key,text] of Object.entries(options))add(filter,'option','',text).value=key;
+function show(item,button){
+ document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b===button)));
+ const article=$('article');article.replaceChildren();
+ const top=add(article,'div','top'),row=add(top,'div','row');
+ add(row,'h2','',item.title);tag(row,item.status);
+ if(item.test){
+  const t=item.test;
+  add(top,'b','','买家提问  ·  '+t.question);
+  if(t.draft){
+   add(top,'p','dim','拦截的样例草稿  ·  '+t.draft);
+   add(top,'small','','原因  ·  '+t.reason);
+  }
+  const response=add(top,'p','',(t.draft?'最终答复  ·  ':'')+t.answer);
+  response.style.cssText='white-space:pre-line;background:#f3f8f7;margin:12px 0;padding:14px;border-radius:8px;color:#21403d';
+  add(top,'small','','期望包含「'+t.expected+'」 · 补查 '+t.retries+' 次 · 重写 '+(t.rewrites||0)+' 次 · '+item.ms+' ms');
+  if(!t.passed)add(top,'p','error','未通过  '+t.failed_checks.join(' / '));
+ }else add(top,'code','','ID  '+item.parts[0].id+'  ·  '+item.ms+' ms');
+ for(const p of item.parts){
+  const section=add(article,'section'),heading=add(section,'div','row phase');
+  add(heading,'span','',labels[p.phase]);add(heading,'span','time',p.ms+' ms');
+  for(const s of p.steps){
+   const line=add(section,'div','step'),info=add(line,'div');
+   info.style.paddingLeft=Math.min(3,s.depth)*12+'px';
+   add(info,'span','',labels[s.name]+' ');
+   if(s.status!=='ok')tag(info,s.status);
+   const details=Object.entries(s.counts).map(([k,v])=>counters[k]+' '+v);
+   if(s.name==='first_delta')details.push('距后台开始 '+s.offset+' ms');
+   if(details.length)add(info,'small','',details.join(' · '));
+   const track=add(line,'div','track'),bar=add(track,'div','bar '+s.status);
+   bar.style.left='min(calc(100% - 3px), '+100*s.offset/(p.ms||1)+'%)';
+   bar.style.width=100*s.ms/(p.ms||1)+'%';
+   track.title='开始于阶段内 '+s.offset+' ms';
+   add(line,'span','time',(s.ms||'< 0.01')+' ms');
+  }
+ }
+ add(article,'footer','','每段时间轴独立计时。父步骤包含缩进的子步骤，总耗时不含阶段间排队时间。');
+}
+function render(){
+ const nav=$('nav');nav.replaceChildren();
+ const selected=data.filter(d=>{
+  if(!filter.value)return true;
+  if(!evaluation)return d.status===filter.value;
+  if(filter.value==='failed')return !d.test.passed;
+  if(filter.value==='rewrite')return !!d.test.rewrites;
+  if(filter.value==='retry')return !!d.test.retries;
+  return !d.test.retries&&!d.test.rewrites;
+ });
+ $('#total').textContent='执行记录  '+selected.length+' / '+data.length;
+ for(const item of selected){
+  const b=add(nav,'button'),row=add(b,'div','row');
+  add(row,'b','',item.title);
+  if(item.test)add(row,'span',item.test.passed?'tag ok':'tag error',item.test.passed?'通过':'未通过');
+  else tag(row,item.status);
+  if(item.test)add(b,'small','',item.test.question+(item.test.rewrites!==undefined?' · 重写 '+item.test.rewrites:' · 补查 '+item.test.retries)+' 次');
+  else add(b,'small','',new Date(item.parts[0].at).toLocaleString('zh-CN',{hour12:false})+' · '+item.ms+' ms');
+  b.onclick=()=>show(item,b);
+ }
+ if(selected.length)nav.firstChild.click();
+ else {$('article').replaceChildren();add($('article'),'p','top','没有符合筛选条件的记录。')}
+}
+filter.onchange=render;render();
+</script>
+</html>
